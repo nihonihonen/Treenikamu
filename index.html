@@ -110,8 +110,7 @@ function renderNew(){
   <h3>Taukokello</h3>
   <div class="row"><div class="round">Kierros: <b id="round">${round}</b></div><button class="stop" id="rminus">−1</button><button class="stop" id="rreset">Nollaa</button></div>
   <div id="clock">0:00</div>
-  <div class="grid">${state.restTimes.map(t=>`<button data-rest="${t}">${t} s</button>`).join("")}</div>
-  <button class="stop" id="cancel">Peruuta tauko</button>
+  <div class="grid">${state.restTimes.map(t=>`<button data-rest="${t}">${t} s</button>`).join("")}<button class="stop" id="cancel">Peruuta</button></div>
   <h3>Tämän päivän merkinnät</h3><div id="todays"></div>`;
   const fill=()=>{
     const ex=document.getElementById("ex").value,l=lastOf(ex);
@@ -180,6 +179,7 @@ function renderSet(){
   });
   document.getElementById("addrt").onclick=async()=>{
     const v=Math.round(+document.getElementById("newrt").value);
+    if(state.restTimes.length>=5)return alert("Aikoja voi olla enintään viisi. Poista ensin jokin.");
     if(v>0&&!state.restTimes.includes(v)){state.restTimes.push(v);state.restTimes.sort((a,b)=>b-a);await save();renderSet()}
   };
   app.querySelectorAll("[data-rt]").forEach(b=>b.onclick=async()=>{
