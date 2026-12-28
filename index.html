@@ -6,22 +6,24 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Treenit</title>
 <style>
-body{font-family:-apple-system,sans-serif;margin:0;padding:16px 16px 90px;background:#111;color:#eee}
-input,select,button{font-size:18px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#222;color:#eee;width:100%;box-sizing:border-box}
-button{background:#2d6cdf;border:0}
+:root{--bg:#111;--fg:#eee;--in:#222;--bd:#444;--pri:#2d6cdf;--sec:#555;--del:#822;--nav:#000;--mut:#999;--ok:#4c4}
+body[data-theme=light]{--bg:#fdf2f6;--fg:#4a3340;--in:#ffffff;--bd:#ecc9d8;--pri:#d8648f;--sec:#a98fcb;--del:#c85a7c;--nav:#fff;--mut:#9a7c8c;--ok:#4a9d7a}
+body{font-family:-apple-system,sans-serif;margin:0;padding:16px 16px 90px;background:var(--bg);color:var(--fg)}
+input,select,button{font-size:18px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid var(--bd);background:var(--in);color:var(--fg);width:100%;box-sizing:border-box}
+button{background:var(--pri);color:#fff;border:0}
 .row{display:flex;gap:8px}.row>*{flex:1}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.last{color:#999;font-size:15px;margin:6px 0}
-.item{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #333;padding:8px 0}
-.item button{width:auto;background:#822;padding:6px 12px}
+.last{color:var(--mut);font-size:15px;margin:6px 0}
+.item{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--bd);padding:8px 0}
+.item button{width:auto;background:var(--del);padding:6px 12px}
 h3{margin:16px 0 4px}
 #clock{font-size:48px;text-align:center;margin:8px 0;font-variant-numeric:tabular-nums}
-#clock.done{color:#4c4}
+#clock.done{color:var(--ok)}
 .round{font-size:24px;align-self:center;text-align:center}
-.stop{background:#555}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#000;padding-bottom:20px}
-nav button{border-radius:0;background:#000;flex:1}
-nav button.on{background:#2d6cdf}
+.stop{background:var(--sec)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--nav);padding-bottom:20px}
+nav button{border-radius:0;background:var(--nav);color:var(--fg);flex:1}
+nav button.on{background:var(--pri);color:#fff}
 </style>
 </head>
 <body>
@@ -32,13 +34,15 @@ nav button.on{background:#2d6cdf}
 <button data-t="set">Asetukset</button>
 </nav>
 <script>
-let state={exercises:["Penkkipunnerus","Kyykky","Maastaveto"],workouts:[],lastBackup:Date.now(),customRest:75};
+const defaults=()=>({exercises:["Penkkipunnerus","Kyykky","Maastaveto"],workouts:[],lastBackup:Date.now(),restTimes:[120,90,60,30,20],theme:"dark"});
+let state=defaults();
 let tab="new",filter="";
 let endTime=null,finished=false,audioCtx=null;
 let round=1;
 const app=document.getElementById("app");
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const today=()=>new Date().toISOString().slice(0,10);
+const applyTheme=()=>{document.body.dataset.theme=state.theme==="light"?"light":"dark"};
 
 function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open("treeni",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
 async function load(){const db=await openDB();return new Promise(res=>{const q=db.transaction("kv").objectStore("kv").get("state");q.onsuccess=()=>res(q.result)})}
@@ -50,11 +54,11 @@ function lastOf(ex){
 }
 
 /* Kierroslaskuri */
-function showRound(){
+function setRound(n){
+  round=Math.max(1,n);
   const r=document.getElementById("round");
   if(r)r.textContent=round;
 }
-function setRound(n){round=Math.max(1,n);showRound()}
 
 /* Taukokello */
 function beep(){
@@ -73,7 +77,10 @@ function startRest(sec){
   setRound(round+1);
   updateClock();
 }
-function stopRest(){endTime=null;finished=false;updateClock()}
+function cancelRest(){
+  if(endTime)setRound(round-1);
+  endTime=null;finished=false;updateClock();
+}
 function updateClock(){
   const c=document.getElementById("clock");
   if(endTime){
@@ -94,7 +101,6 @@ function render(){
 }
 
 function renderNew(){
-  const custom=state.customRest||75;
   app.innerHTML=`<h3>Uusi treeni</h3>
   <input type="date" id="date" value="${today()}">
   <select id="ex">${state.exercises.map(e=>`<option>${esc(e)}</option>`).join("")}</select>
@@ -104,15 +110,8 @@ function renderNew(){
   <h3>Taukokello</h3>
   <div class="row"><div class="round">Kierros: <b id="round">${round}</b></div><button class="stop" id="rminus">−1</button><button class="stop" id="rreset">Nollaa</button></div>
   <div id="clock">0:00</div>
-  <div class="grid">
-    <button data-rest="120">120 s</button>
-    <button data-rest="90">90 s</button>
-    <button data-rest="60">60 s</button>
-    <button data-rest="30">30 s</button>
-    <button data-rest="20">20 s</button>
-    <button id="own">Oma</button>
-  </div>
-  <div class="row"><input id="ownsec" type="number" inputmode="numeric" value="${custom}" placeholder="oma aika sekunteina"><button class="stop" id="stopbtn">Pysäytä</button></div>
+  <div class="grid">${state.restTimes.map(t=>`<button data-rest="${t}">${t} s</button>`).join("")}</div>
+  <button class="stop" id="cancel">Peruuta tauko</button>
   <h3>Tämän päivän merkinnät</h3><div id="todays"></div>`;
   const fill=()=>{
     const ex=document.getElementById("ex").value,l=lastOf(ex);
@@ -136,12 +135,7 @@ function renderNew(){
     document.getElementById("last").textContent="Tallennettu. Edellinen oli: "+e.weight+" kg";
   };
   app.querySelectorAll("[data-rest]").forEach(b=>b.onclick=()=>startRest(+b.dataset.rest));
-  document.getElementById("own").onclick=async()=>{
-    const v=Math.round(+document.getElementById("ownsec").value);
-    if(!v||v<1)return alert("Kirjoita aika sekunteina");
-    state.customRest=v;await save();startRest(v);
-  };
-  document.getElementById("stopbtn").onclick=stopRest;
+  document.getElementById("cancel").onclick=cancelRest;
   document.getElementById("rminus").onclick=()=>setRound(round-1);
   document.getElementById("rreset").onclick=()=>setRound(1);
   fill();todays();updateClock();
@@ -168,6 +162,11 @@ function renderSet(){
   app.innerHTML=`<h3>Liikkeet</h3>
   ${state.exercises.map((e,i)=>`<div class="item"><span>${esc(e)}</span><button data-rm="${i}">Poista</button></div>`).join("")}
   <div class="row"><input id="newex" placeholder="Uusi liike"><button id="add" style="flex:0 0 100px">Lisää</button></div>
+  <h3>Taukoajat (sekunteina)</h3>
+  ${state.restTimes.map((t,i)=>`<div class="item"><span>${t} s</span><button data-rt="${i}">Poista</button></div>`).join("")}
+  <div class="row"><input id="newrt" type="number" inputmode="numeric" placeholder="Uusi aika"><button id="addrt" style="flex:0 0 100px">Lisää</button></div>
+  <h3>Teema</h3>
+  <select id="theme"><option value="dark" ${state.theme!=="light"?"selected":""}>Tumma</option><option value="light" ${state.theme==="light"?"selected":""}>Vaalea</option></select>
   <h3>Varmuuskopio</h3>
   <div class="last">Viimeisin vienti ${days} päivää sitten${days>30?" – kannattaa viedä uusi!":""}</div>
   <button id="exp">Vie historia tiedostoksi</button>
@@ -179,6 +178,16 @@ function renderSet(){
   app.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{
     state.exercises.splice(+b.dataset.rm,1);await save();renderSet();
   });
+  document.getElementById("addrt").onclick=async()=>{
+    const v=Math.round(+document.getElementById("newrt").value);
+    if(v>0&&!state.restTimes.includes(v)){state.restTimes.push(v);state.restTimes.sort((a,b)=>b-a);await save();renderSet()}
+  };
+  app.querySelectorAll("[data-rt]").forEach(b=>b.onclick=async()=>{
+    state.restTimes.splice(+b.dataset.rt,1);await save();renderSet();
+  });
+  document.getElementById("theme").onchange=async e=>{
+    state.theme=e.target.value;applyTheme();await save();
+  };
   document.getElementById("exp").onclick=async()=>{
     const blob=new Blob([JSON.stringify(state)],{type:"application/json"});
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="treenit-"+today()+".json";a.click();
@@ -189,15 +198,17 @@ function renderSet(){
     try{const d=JSON.parse(await f.text());
       if(!Array.isArray(d.workouts)||!Array.isArray(d.exercises))throw 0;
       if(!confirm("Tämä korvaa nykyiset tiedot. Jatketaanko?"))return;
-      state=d;await save();render();
+      state=Object.assign(defaults(),d);applyTheme();await save();render();
     }catch{alert("Tiedosto ei kelpaa")}
   };
 }
 
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
 (async()=>{
-  const s=await load();if(s)state=s;
+  const s=await load();if(s)state=Object.assign(defaults(),s);
+  applyTheme();
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
   render();
 })();
 </script>
