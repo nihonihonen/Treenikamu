@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Treenit</title>
+<style>
+body{font-family:-apple-system,sans-serif;margin:0;padding:16px 16px 90px;background:#111;color:#eee}
+input,select,button{font-size:18px;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#222;color:#eee;width:100%;box-sizing:border-box}
+button{background:#2d6cdf;border:0}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.last{color:#999;font-size:15px;margin:6px 0}
+.item{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #333;padding:8px 0}
+.item button{width:auto;background:#822;padding:6px 12px}
+h3{margin:16px 0 4px}
+#clock{font-size:48px;text-align:center;margin:8px 0;font-variant-numeric:tabular-nums}
+#clock.done{color:#4c4}
+.round{font-size:24px;align-self:center;text-align:center}
+.stop{background:#555}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#000;padding-bottom:20px}
+nav button{border-radius:0;background:#000;flex:1}
+nav button.on{background:#2d6cdf}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav>
+<button data-t="new">Uusi treeni</button>
+<button data-t="hist">Historia</button>
+<button data-t="set">Asetukset</button>
+</nav>
+<script>
+let state={exercises:["Penkkipunnerus","Kyykky","Maastaveto"],workouts:[],lastBackup:Date.now(),customRest:75};
+let tab="new",filter="";
+let endTime=null,finished=false,audioCtx=null;
+let round=1;
+const app=document.getElementById("app");
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const today=()=>new Date().toISOString().slice(0,10);
+
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open("treeni",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function load(){const db=await openDB();return new Promise(res=>{const q=db.transaction("kv").objectStore("kv").get("state");q.onsuccess=()=>res(q.result)})}
+async function save(){const db=await openDB();db.transaction("kv","readwrite").objectStore("kv").put(state,"state")}
+
+function lastOf(ex){
+  const l=state.workouts.filter(w=>w.exercise===ex).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  return l[0];
+}
+
+/* Kierroslaskuri */
+function showRound(){
+  const r=document.getElementById("round");
+  if(r)r.textContent=round;
+}
+function setRound(n){round=Math.max(1,n);showRound()}
+
+/* Taukokello */
+function beep(){
+  try{
+    const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+    o.connect(g);g.connect(audioCtx.destination);
+    o.frequency.value=880;g.gain.value=0.3;
+    o.start();o.stop(audioCtx.currentTime+0.6);
+  }catch(e){}
+  if(navigator.vibrate)navigator.vibrate([300,100,300]);
+}
+function startRest(sec){
+  if(!audioCtx){try{audioCtx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+  if(audioCtx&&audioCtx.state==="suspended")audioCtx.resume();
+  endTime=Date.now()+sec*1000;finished=false;
+  setRound(round+1);
+  updateClock();
+}
+function stopRest(){endTime=null;finished=false;updateClock()}
+function updateClock(){
+  const c=document.getElementById("clock");
+  if(endTime){
+    const left=Math.ceil((endTime-Date.now())/1000);
+    if(left<=0){endTime=null;finished=true;beep()}
+    else if(c){c.textContent=Math.floor(left/60)+":"+String(left%60).padStart(2,"0");c.classList.remove("done");return}
+  }
+  if(c){
+    if(finished){c.textContent="Tauko ohi!";c.classList.add("done")}
+    else{c.textContent="0:00";c.classList.remove("done")}
+  }
+}
+setInterval(updateClock,250);
+
+function render(){
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+  if(tab==="new")renderNew();else if(tab==="hist")renderHist();else renderSet();
+}
+
+function renderNew(){
+  const custom=state.customRest||75;
+  app.innerHTML=`<h3>Uusi treeni</h3>
+  <input type="date" id="date" value="${today()}">
+  <select id="ex">${state.exercises.map(e=>`<option>${esc(e)}</option>`).join("")}</select>
+  <div class="last" id="last"></div>
+  <div class="row"><input id="w" type="number" inputmode="decimal" placeholder="kg"><input id="s" type="number" inputmode="numeric" placeholder="sarjat"><input id="r" type="number" inputmode="numeric" placeholder="toistot"></div>
+  <button id="save">Tallenna</button>
+  <h3>Taukokello</h3>
+  <div class="row"><div class="round">Kierros: <b id="round">${round}</b></div><button class="stop" id="rminus">−1</button><button class="stop" id="rreset">Nollaa</button></div>
+  <div id="clock">0:00</div>
+  <div class="grid">
+    <button data-rest="120">120 s</button>
+    <button data-rest="90">90 s</button>
+    <button data-rest="60">60 s</button>
+    <button data-rest="30">30 s</button>
+    <button data-rest="20">20 s</button>
+    <button id="own">Oma</button>
+  </div>
+  <div class="row"><input id="ownsec" type="number" inputmode="numeric" value="${custom}" placeholder="oma aika sekunteina"><button class="stop" id="stopbtn">Pysäytä</button></div>
+  <h3>Tämän päivän merkinnät</h3><div id="todays"></div>`;
+  const fill=()=>{
+    const ex=document.getElementById("ex").value,l=lastOf(ex);
+    document.getElementById("last").textContent=l?`Viimeksi (${l.date}): ${l.weight} kg, ${l.sets} sarjaa, ${l.reps} toistoa`:"Ei aiempia merkintöjä";
+    document.getElementById("w").value=l?l.weight:"";
+    document.getElementById("s").value=l?l.sets:"";
+    document.getElementById("r").value=l?l.reps:"";
+  };
+  const todays=()=>{
+    const d=document.getElementById("date").value;
+    document.getElementById("todays").innerHTML=state.workouts.filter(w=>w.date===d).map(w=>`<div class="item"><span>${esc(w.exercise)}: ${w.weight} kg, ${w.sets} x ${w.reps}</span></div>`).join("");
+  };
+  document.getElementById("ex").onchange=()=>{fill();setRound(1)};
+  document.getElementById("date").onchange=todays;
+  document.getElementById("save").onclick=async()=>{
+    const e={id:Date.now(),date:document.getElementById("date").value,exercise:document.getElementById("ex").value,
+      weight:+document.getElementById("w").value,sets:+document.getElementById("s").value,reps:+document.getElementById("r").value};
+    if(!e.date||!e.exercise||!e.weight)return alert("Täytä ainakin päivä, liike ja paino");
+    state.workouts.push(e);await save();
+    todays();
+    document.getElementById("last").textContent="Tallennettu. Edellinen oli: "+e.weight+" kg";
+  };
+  app.querySelectorAll("[data-rest]").forEach(b=>b.onclick=()=>startRest(+b.dataset.rest));
+  document.getElementById("own").onclick=async()=>{
+    const v=Math.round(+document.getElementById("ownsec").value);
+    if(!v||v<1)return alert("Kirjoita aika sekunteina");
+    state.customRest=v;await save();startRest(v);
+  };
+  document.getElementById("stopbtn").onclick=stopRest;
+  document.getElementById("rminus").onclick=()=>setRound(round-1);
+  document.getElementById("rreset").onclick=()=>setRound(1);
+  fill();todays();updateClock();
+}
+
+function renderHist(){
+  const list=state.workouts.filter(w=>!filter||w.exercise===filter).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  let html=`<h3>Historia</h3><select id="f"><option value="">Kaikki liikkeet</option>${state.exercises.map(e=>`<option ${e===filter?"selected":""}>${esc(e)}</option>`).join("")}</select>`;
+  let d="";
+  for(const w of list){
+    if(w.date!==d){d=w.date;html+=`<h3>${d}</h3>`}
+    html+=`<div class="item"><span>${esc(w.exercise)}: ${w.weight} kg, ${w.sets} x ${w.reps}</span><button data-del="${w.id}">Poista</button></div>`;
+  }
+  app.innerHTML=html;
+  document.getElementById("f").onchange=e=>{filter=e.target.value;renderHist()};
+  app.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+    if(!confirm("Poistetaanko merkintä?"))return;
+    state.workouts=state.workouts.filter(w=>w.id!==+b.dataset.del);await save();renderHist();
+  });
+}
+
+function renderSet(){
+  const days=Math.floor((Date.now()-state.lastBackup)/864e5);
+  app.innerHTML=`<h3>Liikkeet</h3>
+  ${state.exercises.map((e,i)=>`<div class="item"><span>${esc(e)}</span><button data-rm="${i}">Poista</button></div>`).join("")}
+  <div class="row"><input id="newex" placeholder="Uusi liike"><button id="add" style="flex:0 0 100px">Lisää</button></div>
+  <h3>Varmuuskopio</h3>
+  <div class="last">Viimeisin vienti ${days} päivää sitten${days>30?" – kannattaa viedä uusi!":""}</div>
+  <button id="exp">Vie historia tiedostoksi</button>
+  <input type="file" id="imp" accept=".json">`;
+  document.getElementById("add").onclick=async()=>{
+    const v=document.getElementById("newex").value.trim();
+    if(v&&!state.exercises.includes(v)){state.exercises.push(v);await save();renderSet()}
+  };
+  app.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{
+    state.exercises.splice(+b.dataset.rm,1);await save();renderSet();
+  });
+  document.getElementById("exp").onclick=async()=>{
+    const blob=new Blob([JSON.stringify(state)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="treenit-"+today()+".json";a.click();
+    state.lastBackup=Date.now();await save();renderSet();
+  };
+  document.getElementById("imp").onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;
+    try{const d=JSON.parse(await f.text());
+      if(!Array.isArray(d.workouts)||!Array.isArray(d.exercises))throw 0;
+      if(!confirm("Tämä korvaa nykyiset tiedot. Jatketaanko?"))return;
+      state=d;await save();render();
+    }catch{alert("Tiedosto ei kelpaa")}
+  };
+}
+
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+(async()=>{
+  const s=await load();if(s)state=s;
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+  render();
+})();
+</script>
+</body>
+</html>
